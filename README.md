@@ -19,6 +19,10 @@ Activate force tokenization option in CHIP for WooCommerce settings.
 
 Facebook: [Merchants & DEV Community](https://www.facebook.com/groups/3210496372558088)
 
+## Changelog
+
+See [CHANGELOG.md](./CHANGELOG.md) for the full history.
+
 ## Full Disclaimer
 
 This plugin is provided absolutely for free, without any warranty. You are expected to do your own due-diligence and use on production at your own risk. Refer to [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html).
