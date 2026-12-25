@@ -18,7 +18,28 @@ class Wpfnl_Pro_Gateway_Chip {
     $payment_requery_status = false;
     $current_user_id        = (int) get_current_user_id();
 
-    if ( ! is_user_logged_in() || (int) $order->get_user_id() !== $current_user_id ) {
+    if ( ! is_object( $order ) || ! method_exists( $order, 'get_user_id' ) ) {
+      return array(
+        'is_success' => false,
+        'message'    => __( 'You are not allowed to pay for this order.', 'woocommerce_chip_funnel' ),
+      );
+    }
+
+    $order_user_id = (int) $order->get_user_id();
+    $order_key     = isset( $_POST['order_key'] ) ? sanitize_text_field( wp_unslash( $_POST['order_key'] ) ) : '';
+    $is_owner      = false;
+
+    if ( $order_user_id > 0 ) {
+      $is_owner = is_user_logged_in() && $order_user_id === $current_user_id;
+    } elseif ( '' !== $order_key ) {
+      if ( method_exists( $order, 'key_is_valid' ) && $order->key_is_valid( $order_key ) ) {
+        $is_owner = true;
+      } elseif ( class_exists( 'Wpfnl_functions' ) && method_exists( 'Wpfnl_functions', 'is_valid_order_owner' ) ) {
+        $is_owner = (bool) \Wpfnl_functions::is_valid_order_owner( $order, $order_key );
+      }
+    }
+
+    if ( ! $is_owner ) {
       return array(
         'is_success' => false,
         'message'    => __( 'You are not allowed to pay for this order.', 'woocommerce_chip_funnel' ),
@@ -45,7 +66,7 @@ class Wpfnl_Pro_Gateway_Chip {
         );
       }
 
-      $offer_name = isset( $offer_product['name'] ) ? $offer_product['name'] : '';
+      $offer_name = isset( $offer_product['name'] ) && is_scalar( $offer_product['name'] ) ? (string) $offer_product['name'] : '';
 
       $gateway    = \Chip_Woocommerce::get_chip_gateway_class( $order->get_payment_method() );
       $secret_key = $gateway->get_option( 'secret_key' );
@@ -101,9 +122,9 @@ class Wpfnl_Pro_Gateway_Chip {
             $params['client_id'] = $legacy_client_id;
             update_user_meta( $current_user_id, $client_meta_key, $legacy_client_id );
           }
-
-          delete_user_meta( $current_user_id, $legacy_meta_key );
         }
+
+        delete_user_meta( $current_user_id, $legacy_meta_key );
   
         if ( empty( $params['client_id'] ) ) {
           $get_client = $chip->get_client_by_email( $client_with_params['email'] );
