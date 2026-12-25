@@ -16,8 +16,36 @@ class Wpfnl_Pro_Gateway_Chip {
   public function process_payment( $order, $offer_product ) {
 
     $payment_requery_status = false;
+    $current_user_id        = (int) get_current_user_id();
+
+    if ( ! is_user_logged_in() || (int) $order->get_user_id() !== $current_user_id ) {
+      return array(
+        'is_success' => false,
+        'message'    => __( 'You are not allowed to pay for this order.', 'woocommerce_chip_funnel' ),
+      );
+    }
 
     if ( $this->key === $order->get_payment_method() && $token = $this->get_token( $order ) ) {
+
+      $offer_total = isset( $offer_product['total'] ) ? $offer_product['total'] : null;
+
+      if ( ! is_numeric( $offer_total ) || ! is_finite( (float) $offer_total ) || (float) $offer_total <= 0 ) {
+        return array(
+          'is_success' => false,
+          'message'    => __( 'The offer amount is invalid.', 'woocommerce_chip_funnel' ),
+        );
+      }
+
+      $offer_amount_cents = (int) round( (float) $offer_total * 100 );
+
+      if ( $offer_amount_cents <= 0 ) {
+        return array(
+          'is_success' => false,
+          'message'    => __( 'The offer amount is invalid.', 'woocommerce_chip_funnel' ),
+        );
+      }
+
+      $offer_name = isset( $offer_product['name'] ) ? $offer_product['name'] : '';
 
       $gateway    = \Chip_Woocommerce::get_chip_gateway_class( $order->get_payment_method() );
       $secret_key = $gateway->get_option( 'secret_key' );
@@ -28,13 +56,13 @@ class Wpfnl_Pro_Gateway_Chip {
         'reference'        => $order->get_id(),
         'platform'         => 'woocommerce',
         'purchase' => [
-          'total_override' => round( $offer_product['total'] * 100 ),
+          'total_override' => $offer_amount_cents,
           'timezone'       => $gateway->get_option( 'purchase_time_zone', 'Asia/Kuala_Lumpur' ),
           'currency'       => $order->get_currency(),
           'products'       => [
             [
-              'name'  => substr( $offer_product['name'], 0, 256 ),
-              'price' => round( $offer_product['total'] * 100 ),
+              'name'  => substr( $offer_name, 0, 256 ),
+              'price' => $offer_amount_cents,
             ]
           ],
         ],
@@ -61,8 +89,21 @@ class Wpfnl_Pro_Gateway_Chip {
         $client_with_params = $params['client'];
         $old_client_records = true;
         unset( $params['client'] );
-  
-        $params['client_id'] = get_user_meta( $order->get_user_id(), '_' . $gateway->id . '_client_id_' . substr( $secret_key, -8, -2 ), true );
+
+        $client_meta_key   = '_' . $gateway->id . '_client_id';
+        $legacy_meta_key   = '_' . $gateway->id . '_client_id_' . substr( $secret_key, -8, -2 );
+        $params['client_id'] = get_user_meta( $current_user_id, $client_meta_key, true );
+
+        if ( empty( $params['client_id'] ) ) {
+          $legacy_client_id = get_user_meta( $current_user_id, $legacy_meta_key, true );
+
+          if ( ! empty( $legacy_client_id ) ) {
+            $params['client_id'] = $legacy_client_id;
+            update_user_meta( $current_user_id, $client_meta_key, $legacy_client_id );
+          }
+
+          delete_user_meta( $current_user_id, $legacy_meta_key );
+        }
   
         if ( empty( $params['client_id'] ) ) {
           $get_client = $chip->get_client_by_email( $client_with_params['email'] );
@@ -80,7 +121,7 @@ class Wpfnl_Pro_Gateway_Chip {
             $client = $chip->create_client( $client_with_params );
           }
   
-          update_user_meta( $order->get_user_id(), '_' . $gateway->id . '_client_id_' . substr( $secret_key, -8, -2 ), $client['id'] );
+          update_user_meta( $current_user_id, $client_meta_key, $client['id'] );
   
           $params['client_id'] = $client['id'];
         }
